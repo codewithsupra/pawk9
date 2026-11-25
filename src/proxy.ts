@@ -1,13 +1,26 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { PRO_PLAN } from "@/lib/constants";
-import { hasLifetimeAccessByClerkId } from "@/lib/purchases";
 import { getSignedInRedirect, PRICING } from "@/lib/redirects";
 
 // Everything under /app is private and needs the paid plan or lifetime access. Signed-out page requests
 // are sent to sign-in; signed-in users without the plan are sent to /pricing; other
 // requests (e.g. server action calls) are refused.
 const isProtectedRoute = createRouteMatcher(["/app(.*)"]);
+
+// The proxy may run as an edge function (Netlify), where the database driver can't load, so the
+// lifetime lookup goes through a Node route (src/app/api/internal/access). Fails closed.
+async function hasLifetimeAccess(req: Request, clerkId: string): Promise<boolean> {
+  try {
+    const res = await fetch(new URL(`/api/internal/access?clerkId=${encodeURIComponent(clerkId)}`, req.url), {
+      headers: { "x-internal-key": process.env.INTERNAL_ACCESS_KEY ?? "" },
+      cache: "no-store",
+    });
+    return res.ok && ((await res.json()) as { lifetime?: boolean }).lifetime === true;
+  } catch {
+    return false;
+  }
+}
 
 export default clerkMiddleware(async (auth, req) => {
   if (isProtectedRoute(req)) {
@@ -16,7 +29,7 @@ export default clerkMiddleware(async (auth, req) => {
     // Access is an active Pro plan (free to check, it is in the session) or a lifetime
     // purchase (one indexed lookup, only for users who lack the plan).
     const allowed =
-      has({ plan: PRO_PLAN }) || (await hasLifetimeAccessByClerkId(userId));
+      has({ plan: PRO_PLAN }) || (await hasLifetimeAccess(req, userId));
 
     // Signed in but without access: page loads go to the pricing page. Anything else
     // (e.g. a server action call) is refused outright.
