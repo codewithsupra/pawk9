@@ -10,13 +10,24 @@ const isProtectedRoute = createRouteMatcher(["/app(.*)"]);
 
 // The proxy may run as an edge function (Netlify), where the database driver can't load, so the
 // lifetime lookup goes through a Node route (src/app/api/internal/access). Fails closed.
-async function hasLifetimeAccess(req: Request, clerkId: string): Promise<boolean> {
+async function hasLifetimeAccess(
+  req: Request,
+  clerkId: string,
+): Promise<boolean> {
   try {
-    const res = await fetch(new URL(`/api/internal/access?clerkId=${encodeURIComponent(clerkId)}`, req.url), {
-      headers: { "x-internal-key": process.env.INTERNAL_ACCESS_KEY ?? "" },
-      cache: "no-store",
-    });
-    return res.ok && ((await res.json()) as { lifetime?: boolean }).lifetime === true;
+    const res = await fetch(
+      new URL(
+        `/api/internal/access?clerkId=${encodeURIComponent(clerkId)}`,
+        req.url,
+      ),
+      {
+        headers: { "x-internal-key": process.env.INTERNAL_ACCESS_KEY ?? "" },
+        cache: "no-store",
+      },
+    );
+    return (
+      res.ok && ((await res.json()) as { lifetime?: boolean }).lifetime === true
+    );
   } catch {
     return false;
   }
